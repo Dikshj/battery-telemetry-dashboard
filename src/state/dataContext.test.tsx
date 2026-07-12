@@ -63,7 +63,7 @@ describe("DataProvider", () => {
 
   it("re-runs the loader when retry is pressed", async () => {
     const loader = vi
-      .fn<[], Promise<IndexedEvent[]>>()
+      .fn<(url?: string, signal?: AbortSignal) => Promise<IndexedEvent[]>>()
       .mockRejectedValueOnce(new Error("HTTP 503"))
       .mockResolvedValueOnce(events);
 
