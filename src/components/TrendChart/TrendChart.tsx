@@ -27,6 +27,11 @@ export interface TrendChartProps {
 }
 
 const fmtTime = (ts: number) => new Date(ts).toISOString().slice(5, 10);
+
+/** Below this, a stroke alone is invisible (a single point draws nothing at all),
+ *  so the series is rendered as discrete dots. The 24h window on this dataset has a
+ *  median of 2 readings per battery — without this, those charts render blank. */
+const SPARSE_SERIES = 60;
 const fmtFull = (ts: number) => new Date(ts).toISOString().slice(0, 16).replace("T", " ");
 
 export function TrendChart({
@@ -107,7 +112,7 @@ export function TrendChart({
               strokeWidth={1.5}
               fill={`url(#${gradientId})`}
               isAnimationActive={false}
-              dot={false}
+              dot={points.length <= SPARSE_SERIES ? { r: 2.5, fill: color, strokeWidth: 0 } : false}
             />
           </AreaChart>
         </ResponsiveContainer>

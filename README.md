@@ -16,40 +16,55 @@ npm run build-storybook # -> storybook-static/
 
 ## Data
 
-### Step 0 — schema verification
+### Step 0 — data verification
 
-The assessment's `battery_telemetry.json` (7.28 MB) was checked against the documented schema
-and **matches it exactly**: `id`, `battery_id`, ISO-8601 `timestamp`, the five nested `metrics`,
-and a `status` in `charging | discharging | idle`. No type deviations, no extra fields. Observed
-characteristics: **100 batteries** (`BAT-001` … `BAT-100`), epoch **2023-10-01**, events
-interleaved across batteries at roughly 5–7 minute intervals, 2 dp on voltage/current and 1 dp
-on temperature/SoC/SoH. SoH runs roughly 81–97, so a meaningful fraction of the fleet sits below
-the 85% flag threshold — the flagging is load-bearing, not decorative.
-
-### Running it
-
-`public/telemetry.json` is currently a **deterministic synthetic stand-in** produced by
-`scripts/generate-telemetry.mjs`, generated to the same shape and the same parameters as the
-real file (100 batteries, 25,000 events, 2023-10-01 epoch, matching precision and ranges) so the
-app can be developed and demoed without the asset checked in.
-
-**To use the real data: download `battery_telemetry.json` and save it as
-`public/telemetry.json`.** Nothing else changes — the app reads whatever is at
-`${BASE_URL}telemetry.json`, and the Zod sample validation will reject it loudly if it isn't
-what we expect.
-
-`npm run inspect` is the Step 0 verification, and works against either file:
+Run against the real `battery_telemetry.json` (7.28 MB). It **matches the documented schema
+exactly** — no missing keys, no nulls, no out-of-range metrics, no unexpected status values.
 
 ```
 events                 25000
 distinct batteries     100
-events/battery         min 217 · median 249 · max 293
-timestamp range        2023-10-01T00:02:11Z → 2024-01-13T03:53:09Z
-globally sorted        false          ← events arrive interleaved; we sort per battery at load
+events/battery         min 221 · median 247 · max 282
+timestamp range        2023-10-01T00:06:49Z → 2024-01-12T21:22:29Z   (104 days)
+globally sorted        true
 nulls / missing        0
 out-of-range metrics   0
 bad status values      0
 ```
+
+Three properties of this dataset drove real decisions, and are worth stating rather than
+discovering in review:
+
+**`idle` is effectively absent.** 11 of 25,000 events (0.04%), and **no battery has `idle` as
+its latest status**. So the "Idle" KPI reads 0 and the status breakdown shows an empty bar.
+That is the data, not a filter bug. `statusBreakdown()` deliberately always emits all three
+statuses including zero counts — a category that silently disappears reads as broken.
+
+**The 24h window is very thin.** Median **2 readings per battery** in the final 24 hours; six
+batteries have none at all. A one-point series drawn as a stroke is *invisible*, so `TrendChart`
+switches to discrete dots below 60 points. This bug did not exist against evenly-spaced test
+data — only the real file surfaced it. Regression test in `TrendChart.test.tsx`.
+
+**LTTB is a pass-through at this scale — and that is the honest claim.** With a median of 247
+events per battery against a 600-point budget, downsampling never fires on the current data. It
+is not dead weight: it is the guard that keeps the chart bounded, it is what makes the "never
+render 25k points" rule enforceable rather than aspirational, and it fires the moment the window
+widens, a battery gets chattier, or this becomes a live feed. The perf win claimed below is
+virtualization and indexing, **not** downsampling.
+
+One more observation, offered rather than acted on: **state-of-health does not trend.** Per
+battery it reads as noise (BAT-001's first readings: 90.6, 94.9, 93.7, 96.7, 97.2, 89.4 …), so
+`sohDelta` (last − first) is noise too, and the `SoH < 85` flag effectively fires on whether a
+battery's *most recent random draw* happened to be low — 42 of 100 batteries trip the flag. The
+spec asks for latest-snapshot flagging and that is what is implemented, but on production
+telemetry I would flag on a median of the last N readings so a single outlier reading cannot
+page anyone at 3am.
+
+### Running it
+
+`public/telemetry.json` is the real dataset. `scripts/generate-telemetry.mjs` can regenerate an
+equivalent synthetic file (`npm run gen:data`) if you need one without the asset checked in;
+`npm run inspect` re-runs the verification above against whichever file is in `public/`.
 
 ## Architecture
 
@@ -76,18 +91,18 @@ gives the same testing seam (stories and tests pass a mock loader; see
 
 | operation | cost |
 |---|---|
-| `JSON.parse` (25k events) | **38.4 ms** |
-| Zod sample-validate (first 100) | **7.5 ms** |
-| Zod full-array parse (all 25k) | **216.2 ms** |
+| `JSON.parse` (25k events) | **33.2 ms** |
+| Zod sample-validate (first 100) | **4.9 ms** |
+| Zod full-array parse (all 25k) | **161.8 ms** |
 
-38.4 ms of main-thread blocking, once, behind a loading skeleton, is not worth the
+33.2 ms of main-thread blocking, once, behind a loading skeleton, is not worth the
 postMessage/structured-clone complexity or the serialization cost of shipping 25k objects
 across the worker boundary. The threshold where I'd revisit is roughly **250k rows** (~400 ms,
 past the point where the tab feels frozen). That's a one-line change: move `fetchTelemetry` +
 `buildBatteryIndex` into a worker and post back the index.
 
 **Sample validation, not full Zod parse.** The table above is the whole argument: a full
-`z.array(TelemetryEventSchema).parse()` costs **216 ms — 5.6x the cost of `JSON.parse` itself**,
+`z.array(TelemetryEventSchema).parse()` costs **162 ms — 4.9x the cost of `JSON.parse` itself**,
 to re-verify a static asset that is either right or wrong in its entirety. Validating the first
 100 records catches the failure mode that actually occurs (the file is a different shape than
 promised) and then we cast. The cast is the *only* one in `src/domain/`, and it's documented at
@@ -118,7 +133,8 @@ historical. A `Date.now()`-relative "last 24h" renders four empty charts and loo
   `<tbody>` with spacer rows, not a div grid). ~20 rows in the DOM whether the table holds 500
   rows or 25,000. Keyboard nav, `aria-sort`, and screen-reader row/column context come for free.
 - **Downsampling** — every series is passed through LTTB to ≤ 600 points *before* Recharts sees
-  it. `TrendChart` cannot aggregate; it only draws what it's handed.
+  it. `TrendChart` cannot aggregate; it only draws what it's handed. See the Step 0 note: on the
+  current dataset this is a pass-through, and it is the bound rather than the win.
 - **Index once** — timestamps are parsed to epoch ms at load (`IndexedEvent.ts`) and events are
   grouped per battery into a `Map` once. Re-parsing 25k ISO strings on every filter pass is the
   easiest perf mistake available here.
