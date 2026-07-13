@@ -186,7 +186,20 @@ narrowing, the not-found state, and the ≤600-point budget for every battery.
 `ResizeObserver` is stubbed in the test setup to report a fixed viewport, or Recharts renders
 nothing under jsdom and every chart assertion fails misleadingly.
 
-## What I'd do next
+## What I'd build next at Coulomb
+
+**A physics gate on ingested customer telemetry, run at upload time.** The same
+`runPhysicsChecks` / `integritySummary` that power the Data Integrity panel here would run
+server-side the moment a manufacturer, fleet, or OEM uploads a batch — before any model
+touches it. Incoherent telemetry (voltage decoupled from SoC, SoH that doesn't age, SoC that
+falls under charge) would be **flagged or blocked at the door**, with the same per-check
+consequence attached, so a degradation model is never fitted to numbers that can't support
+one. A degradation slope fitted to incoherent data is confident nonsense, and confident
+nonsense about a battery's remaining life is worse than no answer. The domain layer is already
+pure and React-free, so this is a lift-and-shift into an ingest worker — the checks don't
+change, only where they run.
+
+## What I'd do next (engineering)
 
 - **Real-time**: swap the static fetch for a WebSocket, append into the per-battery index,
   and re-run only the affected battery's aggregates. **The domain layer needs zero changes.**
