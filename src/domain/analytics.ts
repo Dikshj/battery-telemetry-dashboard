@@ -68,6 +68,7 @@ export interface DegradationFit {
   slopePerMonth: number; // %SoH per month (negative = degrading)
   rSquared: number;
   significant: boolean; // true only when the fit explains enough variance to trust
+  sampleSize: number; // number of readings the fit was computed over
 }
 
 /**
@@ -85,6 +86,7 @@ export function fitDegradation(events: readonly IndexedEvent[]): DegradationFit 
     slopePerMonth: fit.slope * MS_PER_MONTH,
     rSquared: fit.rSquared,
     significant: events.length >= 3 && fit.rSquared >= R2_SIGNIFICANCE_FLOOR,
+    sampleSize: events.length,
   };
 }
 

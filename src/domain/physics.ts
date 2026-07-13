@@ -1,6 +1,10 @@
 import type { IndexedEvent } from "./types";
 import { pearson } from "./stats";
 
+// Pearson lives in stats.ts (shared with analytics); re-exported here so the
+// integrity gate's correlation primitive is available from the physics module.
+export { pearson } from "./stats";
+
 export type Verdict = "coherent" | "implausible" | "inconclusive";
 
 export interface PhysicsCheck {
@@ -31,6 +35,21 @@ export function runPhysicsChecks(events: readonly IndexedEvent[]): PhysicsCheck[
     checkCurrentStatus(events),
     checkChargeMonotonicity(events),
   ];
+}
+
+/**
+ * Roll the individual checks up into a one-line trust verdict for the fleet
+ * header. `trustworthy` is true only when EVERY relationship is coherent — a
+ * single implausible or inconclusive channel means some analytic downstream is
+ * running on numbers it cannot fully rely on, and the UI should say so.
+ */
+export function integritySummary(checks: readonly PhysicsCheck[]): {
+  coherent: number;
+  total: number;
+  trustworthy: boolean;
+} {
+  const coherent = checks.filter((c) => c.verdict === "coherent").length;
+  return { coherent, total: checks.length, trustworthy: coherent === checks.length && checks.length > 0 };
 }
 
 const fmt = (r: number) => `${r >= 0 ? "+" : ""}${r.toFixed(3)}`;
