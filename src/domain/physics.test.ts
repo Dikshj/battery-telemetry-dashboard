@@ -1,6 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { pearson, linearRegression } from "./stats";
-import { runPhysicsChecks } from "./physics";
+import {
+  runPhysicsChecks,
+  integritySummary,
+  pearson as pearsonFromPhysics,
+} from "./physics";
 import { coherentCell, incoherentCell } from "./__fixtures__/cells";
 
 describe("pearson", () => {
@@ -76,5 +80,32 @@ describe("runPhysicsChecks", () => {
     }));
     const checks = runPhysicsChecks(flat);
     for (const c of checks) expect(c.observed).not.toMatch(/NaN/);
+  });
+});
+
+describe("pearson re-exported from physics", () => {
+  it("is the same correlation primitive as stats.pearson", () => {
+    expect(pearsonFromPhysics([1, 2, 3], [2, 4, 6])).toBeCloseTo(1, 10);
+    expect(pearsonFromPhysics([1, 2, 3], [3, 2, 1])).toBeCloseTo(-1, 10);
+    expect(pearsonFromPhysics([5, 5, 5], [1, 2, 3])).toBe(0);
+  });
+});
+
+describe("integritySummary", () => {
+  it("reports coherent count, total and trustworthy=true when all checks pass", () => {
+    const s = integritySummary(runPhysicsChecks(coherentCell()));
+    expect(s.total).toBe(5);
+    expect(s.coherent).toBe(5);
+    expect(s.trustworthy).toBe(true);
+  });
+
+  it("reports trustworthy=false when any check fails", () => {
+    const s = integritySummary(runPhysicsChecks(incoherentCell()));
+    expect(s.trustworthy).toBe(false);
+    expect(s.coherent).toBeLessThan(s.total);
+  });
+
+  it("is not trustworthy on an empty check list", () => {
+    expect(integritySummary([])).toEqual({ coherent: 0, total: 0, trustworthy: false });
   });
 });

@@ -102,3 +102,14 @@ describe("assessRisk", () => {
     expect(risk.reasons).toEqual([]);
   });
 });
+
+describe("fitDegradation.sampleSize", () => {
+  it("reports the number of readings the fit was computed over", () => {
+    const base = Date.UTC(2024, 0, 1);
+    const events = Array.from({ length: 7 }, (_, i) =>
+      makeEvent("B", base + i * MS_PER_MONTH, { state_of_health: 95 - i }),
+    );
+    expect(fitDegradation(events).sampleSize).toBe(7);
+    expect(fitDegradation([]).sampleSize).toBe(0);
+  });
+});
