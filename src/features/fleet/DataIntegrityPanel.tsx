@@ -1,4 +1,5 @@
 import type { PhysicsCheck } from "../../domain/physics";
+import { integritySummary } from "../../domain/physics";
 import { IntegrityCheck } from "../../components/IntegrityCheck/IntegrityCheck";
 
 export interface DataIntegrityPanelProps {
@@ -12,13 +13,16 @@ export interface DataIntegrityPanelProps {
  * hold and which analytics each failure invalidates.
  */
 export function DataIntegrityPanel({ checks }: DataIntegrityPanelProps) {
-  const failing = checks.filter((c) => c.verdict !== "coherent").length;
+  const { coherent, total, trustworthy } = integritySummary(checks);
   return (
     <div>
       <p className="section-note">
-        {failing === 0
-          ? "All physics checks pass — the telemetry is coherent and every analytic below is on solid ground."
-          : `${failing} of ${checks.length} checks did not pass. The affected analytics are reported with the caveat each check names — the dashboard declines to draw conclusions the data cannot support.`}
+        <strong>
+          {coherent} of {total} checks coherent.
+        </strong>{" "}
+        {trustworthy
+          ? "Telemetry is validated against cell physics before any analytics are trusted — every relationship holds, so the analytics below are on solid ground."
+          : "Telemetry is validated against cell physics before any analytics are trusted. The affected analytics are reported with the caveat each check names — the dashboard declines to draw conclusions the data cannot support."}
       </p>
       <div className="grid grid-2">
         {checks.map((check) => (

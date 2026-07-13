@@ -5,6 +5,7 @@ import type { DataBundle } from "../../state/dataContext";
 import { useFilters } from "../../state/filters";
 import { STATUSES, type IndexedEvent } from "../../domain/types";
 import { countCycles, thermalStress, fitDegradation } from "../../domain/analytics";
+import { linearRegression } from "../../domain/stats";
 import { MetricCard } from "../../components/MetricCard/MetricCard";
 import { StatusBadge } from "../../components/StatusBadge/StatusBadge";
 import { HealthIndicator } from "../../components/HealthIndicator/HealthIndicator";
@@ -111,6 +112,20 @@ function DetailContent({ data, batteryId }: { data: DataBundle; batteryId: strin
     [events, detailRange, data.maxTimestamp],
   );
 
+  // Draw a SoH regression line ONLY when the fit is significant. On this dataset
+  // SoH is time-independent noise, so this is always null and no line is drawn —
+  // rendering noise as a confident slope would lie about remaining life.
+  const sohTrend = useMemo(() => {
+    if (!events) return null;
+    const fit = fitDegradation(events);
+    if (!fit.significant) return null;
+    const lr = linearRegression(
+      events.map((e) => e.t),
+      events.map((e) => e.metrics.state_of_health),
+    );
+    return { slope: lr.slope, intercept: lr.intercept };
+  }, [events]);
+
   if (!events || events.length === 0 || !analytics || !series) {
     return (
       <EmptyState
@@ -191,7 +206,7 @@ function DetailContent({ data, batteryId }: { data: DataBundle; batteryId: strin
             <TrendChart title="Temperature" data={series.temperature} unit="°C" color="var(--danger)" yDomain={[20, 45]} />
             <TrendChart title="Voltage" data={series.voltage} unit="V" color="var(--accent)" yDomain={[3.2, 4.2]} />
             <TrendChart title="State of Charge" data={series.soc} unit="%" color="var(--ok)" yDomain={[0, 100]} />
-            <TrendChart title="State of Health" data={series.soh} unit="%" color="var(--warn)" yDomain={[80, 100]} />
+            <TrendChart title="State of Health" data={series.soh} unit="%" color="var(--warn)" yDomain={[80, 100]} trendLine={sohTrend} />
           </div>
         )}
       </section>

@@ -69,6 +69,21 @@ describe("integration against the real telemetry.json", () => {
     );
   });
 
+  it("reports the OCV (voltage↔SoC) check as implausible in the Data Integrity panel", async () => {
+    renderAt("/");
+    await waitFor(() => expect(screen.getByText("Data integrity")).toBeInTheDocument());
+    const ocvLaw = screen.getByText(/Open-circuit voltage rises/);
+    const card = ocvLaw.closest(".integrity");
+    expect(card).not.toBeNull();
+    expect(within(card as HTMLElement).getByText("Implausible")).toBeInTheDocument();
+  });
+
+  it("renders 5 batteries in Needs Attention", async () => {
+    const { container } = renderAt("/");
+    await waitFor(() => expect(screen.getByText("Needs attention")).toBeInTheDocument());
+    expect(container.querySelectorAll(".attn-item")).toHaveLength(5);
+  });
+
   it("never hands any chart more than 600 points, for EVERY battery", () => {
     const index = buildBatteryIndex(realEvents);
     const anchor = Math.max(...realEvents.map((e) => Date.parse(e.timestamp)));
