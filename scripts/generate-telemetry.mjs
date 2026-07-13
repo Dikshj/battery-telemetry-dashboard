@@ -1,9 +1,12 @@
 // scripts/generate-telemetry.mjs
 //
-// Reproduces a faithful synthetic stand-in for the assessment's 25,000-event
-// telemetry.json. The original asset was not present in this environment, so
-// this generator reconstructs the documented characteristics of that file and
-// writes public/telemetry.json. This is disclosed in the README and PROGRESS.md.
+// OPTIONAL DEV FALLBACK — not the data source.
+//
+// The real dataset is `battery_telemetry.json` (committed at the repo root) and
+// is what the app runs on (copied to public/telemetry.json). This generator only
+// synthesises a faithful equivalent — reproducing the documented characteristics,
+// including the physics incoherences — for the case where that asset is absent.
+// Provenance is documented in the README and PROGRESS.md.
 //
 // It is deterministic (seeded), so every measurement in the README is stable and
 // reproducible with `npm run gen:data && npm run inspect`.

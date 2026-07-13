@@ -20,14 +20,13 @@ npm run build-storybook # -> storybook-static/
 
 ## Data provenance (read first)
 
-The assessment's real `telemetry.json` was **not present** in the working directory when
-this was built — only config scaffolding existed. Rather than fabricate measurements, I
-wrote a **deterministic, seeded generator** (`scripts/generate-telemetry.mjs`) that
-reproduces the documented characteristics of the original file, **including its physics
-incoherences**, and ran Phase 0 for real against those bytes. Every number below is
-genuinely measured on this machine; nothing is estimated. The app is data-agnostic:
-dropping a real `telemetry.json` into `public/` runs the whole dashboard unchanged. The
-exact generation model is documented in the generator's header.
+The dashboard runs on the assessment's real dataset, `battery_telemetry.json` (6.95 MB,
+25,000 events), which ships to the app as `public/telemetry.json` (the path the SPA fetches).
+Every number in this section is measured on that file via `npm run inspect`; nothing is
+estimated. `scripts/generate-telemetry.mjs` remains only as an optional dev fallback that can
+synthesise an equivalent file if the asset is ever absent — it is **not** the data source.
+The app is data-agnostic: any conformant file dropped into `public/telemetry.json` runs the
+whole dashboard unchanged.
 
 ## Data notes — the physics findings
 
@@ -36,42 +35,44 @@ battery. Phase 0b computes Pearson correlations for the relationships that must 
 real lithium-ion cell. **This is the most valuable section in the document**, because it
 determines what is honest to build.
 
-| relationship | physics expects | observed | verdict |
+| relationship | physics expects | observed (real file) | verdict |
 |---|---|---|---|
-| voltage ↔ state_of_charge | r ≈ **+0.9** (OCV curve) | **r = −0.003** | ❌ implausible |
-| temperature ↔ \|current\| | r > 0 (Joule heating) | **r = +0.179** | ✅ coherent |
-| state_of_health ↔ time | r < 0 (irreversible ageing) | **r = −0.004** | ⚠️ inconclusive |
+| voltage ↔ state_of_charge | r ≈ **+0.9** (OCV curve) | **r = −0.007** | ❌ implausible |
+| temperature ↔ \|current\| | r > 0 (Joule heating) | **r = +0.006** | ⚠️ inconclusive |
+| state_of_health ↔ time | r < 0 (irreversible ageing) | **r = +0.004** | ⚠️ inconclusive |
 | current sign ↔ status | r > 0 (sign convention) | **r = +1.000** | ✅ coherent |
 | SoC across charging steps | ≈0% falling | **49.6% falling** | ❌ implausible |
 
-What this means for the analytics, stated plainly:
+**Only 1 of 5 relationships holds** — the sign convention. Every metric is drawn independently
+from a uniform range, with only `current` conditioned on `status`; there is no cell physics in
+this file. What that means for the analytics, stated plainly:
 
 - **Voltage carries no information about SoC.** Any OCV-based SoC estimate would be fiction,
   so the dashboard reports SoC only as the raw reported channel and never re-derives it.
 - **SoC is not monotonic under charge.** ΔSoC is noise as much as signal, so **Equivalent
   Full Cycles is reported as an upper bound**, and the detail card says so.
 - **SoH is time-independent noise.** A fitted degradation slope would be an artefact, so
-  `fitDegradation` returns `significant: false` (R² below floor) and the UI prints *"No
-  measurable trend"* and **draws no trend line.** A dashboard that renders noise as a
-  confident slope lies to a fleet operator about a battery's remaining life.
+  `fitDegradation` returns `significant: false` (R² ≈ 0) and the UI prints *"No measurable
+  trend"* and **draws no trend line.** A dashboard that renders noise as a confident slope lies
+  to a fleet operator about a battery's remaining life.
+- **Thermal load is decoupled from current**, so the thermal-stress metric describes ambient
+  readings rather than electrical duty — reported, but flagged inconclusive.
 
-Two coherent channels survive (thermal load tracks current; current sign matches status),
-so thermal-stress and status filtering are trustworthy. The **Data Integrity panel** on the
-fleet page surfaces all five checks with these consequences — framed as a product feature,
-because a platform that ingests customer telemetry needs a physics gate before it fits
-models to it.
+The **Data Integrity panel** on the fleet page surfaces all five checks with these
+consequences, headed by `1 of 5 checks coherent` — framed as a product feature, because a
+platform that ingests customer telemetry needs a physics gate before it fits models to it.
 
 Structural findings (all clean against the documented schema):
 
 ```
 events                 25000
 distinct batteries     100
-events/battery         min 221 · median 249.5 · max 282
+events/battery         min 221 · median 246.5 · max 282
 timestamp range        2023-10-01 → 2024-01-12   (103.9 days), globally sorted
 nulls / out-of-range   0 / 0
-status                 charging 12543 · discharging 12445 · idle 12 (0.048%)
+status                 charging 12429 · discharging 12560 · idle 11 (0.044%)
 batteries latest=idle  0
-last-24h per battery   median 2 · 13 batteries with none
+last-24h per battery   median 2 · 6 batteries with none
 ```
 
 `idle` is effectively absent, so its KPI reads 0 and its status bar is empty **on purpose** —
@@ -105,18 +106,18 @@ pass a mock loader) in ~120 lines. If the data became a live endpoint, this flip
 
 | operation | cost |
 |---|---|
-| `JSON.parse` (25k events) | **27.0 ms** |
+| `JSON.parse` (25k events) | **31.5 ms** |
 | Zod sample-validate (first 100) | **2.5 ms** |
-| Zod full-array parse (all 25k) | **62.7 ms** |
+| Zod full-array parse (all 25k) | **75.5 ms** |
 
-27 ms of main-thread work, once, behind a loading skeleton, is not worth the
+32 ms of main-thread work, once, behind a loading skeleton, is not worth the
 postMessage/structured-clone cost of shipping 25k objects across the worker boundary. The
-threshold where I'd revisit is roughly **250k rows** (~270 ms, past the point where the tab
+threshold where I'd revisit is roughly **250k rows** (~315 ms, past the point where the tab
 feels frozen). That's a one-line change: move `fetchTelemetry` + `buildBatteryIndex` into a
 worker and post back the index.
 
 **Sample validation, not full Zod parse.** The table above is the whole argument: a full
-`z.array(...).parse()` costs **62.7 ms — 2.3× the cost of `JSON.parse` itself** — to
+`z.array(...).parse()` costs **75.5 ms — 2.4× the cost of `JSON.parse` itself** — to
 re-verify a static asset that is right or wrong in its entirety. Validating the first 100
 records (**2.5 ms**) catches the failure mode that actually occurs (the file is a different
 shape than promised), then casts. That cast is the only one in `src/domain/`, documented at
