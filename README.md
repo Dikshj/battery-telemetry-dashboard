@@ -14,6 +14,17 @@ npm run build           # typecheck + vite build -> dist/
 npm run build-storybook # -> storybook-static/
 ```
 
+## Deployment
+
+The repository includes a production Netlify configuration in `netlify.toml`: it builds with
+`npm run build`, serves `dist/`, and rewrites deep links (for example `/battery/BAT-045`) to the
+React app. To publish the mandatory live link, import the GitHub repository in Netlify and deploy
+with the default settings. There are no environment variables or secrets to configure.
+
+Every push and pull request is also verified in GitHub Actions by
+`.github/workflows/verify.yml`: clean install, lint, tests, production build, and Storybook build.
+That means the deployed artifact is not the first time the submission is built.
+
 ## Data
 
 ### Step 0 — data verification
