@@ -20,7 +20,7 @@ export function SohHistogram({ bins }: { bins: HistogramBin[] }) {
             <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--text-muted)" }} stroke="var(--border)" />
             <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "var(--text-muted)" }} stroke="var(--border)" />
             <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--surface-2)" }} />
-            <Bar dataKey="count" radius={[3, 3, 0, 0]}>
+            <Bar dataKey="count" radius={[3, 3, 0, 0]} isAnimationActive={false}>
               {bins.map((bin) => (
                 <Cell key={bin.label} fill={bin.min < 85 ? "var(--danger)" : "var(--accent)"} />
               ))}
@@ -55,7 +55,7 @@ export function StatusBreakdownChart({ counts }: { counts: Record<BatteryStatus,
             <XAxis dataKey="status" tick={{ fontSize: 11, fill: "var(--text-muted)" }} stroke="var(--border)" />
             <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "var(--text-muted)" }} stroke="var(--border)" />
             <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--surface-2)" }} />
-            <Bar dataKey="count" radius={[3, 3, 0, 0]}>
+            <Bar dataKey="count" radius={[3, 3, 0, 0]} isAnimationActive={false}>
               {data.map((d) => (
                 <Cell key={d.status} fill={STATUS_COLOR[d.status]} />
               ))}

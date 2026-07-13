@@ -33,3 +33,45 @@ Verified (measured, `npm run gen:data && npm run inspect`):
   SoH↔time r=−0.004 (inconclusive / flat noise), current-sign↔status r=+1.000 (coherent),
   SoC falling under charging 49.6% (implausible).
 - Timings: JSON.parse 27.0 ms, Zod sample-100 2.5 ms, Zod full-25k 62.7 ms; file 5.04 MB.
+
+## Phase 1 — domain layer (done)
+
+- `types, stats, parse, indexes, aggregate, downsample, filter, physics, analytics, timeRange`.
+- Verified: `tsc` clean; 49 domain tests green; ESLint `no-restricted-imports` confirms zero
+  React in domain; audited zero `!` and exactly one documented `as` cast (parse.ts:66).
+
+## Phase 2 — state (done)
+
+- `dataContext` (injectable loader, reducer, abort-on-unmount, retry) + zustand UI store +
+  debounce/reduced-motion hooks. Verified: 4 dataContext tests (loading→ready, error, retry,
+  abort) green.
+
+## Phase 3 — components + stories (done)
+
+- MetricCard, StatusBadge, HealthIndicator, TrendChart, VirtualizedTable, EmptyState,
+  ErrorState, TimeRangePicker, IntegrityCheck. Every component has a `.stories.tsx` with
+  default/loading/empty/error variants where applicable. Verified: MetricCard, TrendChart
+  (sparse dots), VirtualizedTable (aria-sort, keyboard) tests green; build-storybook exits 0.
+
+## Phase 4 — features/pages (done)
+
+- FleetOverviewPage (Needs Attention, Data Integrity, KPIs, SoH histogram + status breakdown,
+  searchable/sortable virtualized table) and BatteryDetailPage (snapshot cards incl. EFC
+  upper-bound + thermal + degradation verdict, 4 downsampled trend charts w/ shared range
+  anchored to dataset max, filterable event log, not-found state). Router with `errorElement`,
+  shared DataGate, composed FleetOverview story with injected loader.
+- Deviation from a literal reading: the `TrendChart` line and the two fleet `BarChart`s set
+  `isAnimationActive={false}` — a no-gratuitous-motion choice that also fixes bars rendering at
+  height 0 under headless capture and aligns with `prefers-reduced-motion`.
+
+## Phase 5 — integration, docs, deploy, verification (done)
+
+- `integration.test.tsx` renders BOTH pages against the real `public/telemetry.json`: real KPI
+  values (100 batteries), debounced search narrowing, detail charts, not-found, and the
+  ≤600-point budget asserted for EVERY battery.
+- README rewritten to lead with the measured physics findings + correlation table + measured
+  parse costs and each rejected alternative. `netlify.toml` has SPA redirect + build/publish;
+  `telemetry.json` ships in `public/`; Recharts/vendor/app split into separate chunks; favicon
+  added so the SPA redirect stops serving HTML for `/favicon.ico`.
+- Opened in a real (headless Chromium) browser and clicked through fleet → detail → not-found;
+  all panels, both bar charts, and all four trend charts render.

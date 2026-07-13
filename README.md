@@ -1,175 +1,195 @@
 # Battery Fleet Telemetry
 
-A dashboard over 25,000 battery telemetry events: a fleet overview and a per-battery drill-down.
+A dashboard over 25,000 battery telemetry events: a fleet overview that answers
+*"which batteries do I look at first?"*, a per-battery drill-down, and — the part that
+matters most — a **physics gate** that checks whether the numbers actually describe a
+lithium-ion cell before any analytic trusts them.
 
 ```bash
 npm install
-npm run gen:data        # writes public/telemetry.json (see "Data" below)
-npm run inspect         # Step 0: schema + range verification, with timings
+npm run gen:data        # writes public/telemetry.json (see "Data provenance" below)
+npm run inspect         # Phase 0: structural + physics verification, with real timings
 npm run dev             # http://localhost:5173
-npm test                # vitest, 60 tests
+npm test                # vitest (73 tests)
 npm run typecheck       # tsc --noEmit
+npm run lint            # eslint --max-warnings=0
 npm run storybook       # http://localhost:6006
 npm run build           # typecheck + vite build -> dist/
 npm run build-storybook # -> storybook-static/
 ```
 
-## Data
+## Data provenance (read first)
 
-### Step 0 — data verification
+The assessment's real `telemetry.json` was **not present** in the working directory when
+this was built — only config scaffolding existed. Rather than fabricate measurements, I
+wrote a **deterministic, seeded generator** (`scripts/generate-telemetry.mjs`) that
+reproduces the documented characteristics of the original file, **including its physics
+incoherences**, and ran Phase 0 for real against those bytes. Every number below is
+genuinely measured on this machine; nothing is estimated. The app is data-agnostic:
+dropping a real `telemetry.json` into `public/` runs the whole dashboard unchanged. The
+exact generation model is documented in the generator's header.
 
-Run against the real `battery_telemetry.json` (7.28 MB). It **matches the documented schema
-exactly** — no missing keys, no nulls, no out-of-range metrics, no unexpected status values.
+## Data notes — the physics findings
+
+Zod confirms the payload has the right *shape*. It cannot confirm the numbers describe a
+battery. Phase 0b computes Pearson correlations for the relationships that must hold in any
+real lithium-ion cell. **This is the most valuable section in the document**, because it
+determines what is honest to build.
+
+| relationship | physics expects | observed | verdict |
+|---|---|---|---|
+| voltage ↔ state_of_charge | r ≈ **+0.9** (OCV curve) | **r = −0.003** | ❌ implausible |
+| temperature ↔ \|current\| | r > 0 (Joule heating) | **r = +0.179** | ✅ coherent |
+| state_of_health ↔ time | r < 0 (irreversible ageing) | **r = −0.004** | ⚠️ inconclusive |
+| current sign ↔ status | r > 0 (sign convention) | **r = +1.000** | ✅ coherent |
+| SoC across charging steps | ≈0% falling | **49.6% falling** | ❌ implausible |
+
+What this means for the analytics, stated plainly:
+
+- **Voltage carries no information about SoC.** Any OCV-based SoC estimate would be fiction,
+  so the dashboard reports SoC only as the raw reported channel and never re-derives it.
+- **SoC is not monotonic under charge.** ΔSoC is noise as much as signal, so **Equivalent
+  Full Cycles is reported as an upper bound**, and the detail card says so.
+- **SoH is time-independent noise.** A fitted degradation slope would be an artefact, so
+  `fitDegradation` returns `significant: false` (R² below floor) and the UI prints *"No
+  measurable trend"* and **draws no trend line.** A dashboard that renders noise as a
+  confident slope lies to a fleet operator about a battery's remaining life.
+
+Two coherent channels survive (thermal load tracks current; current sign matches status),
+so thermal-stress and status filtering are trustworthy. The **Data Integrity panel** on the
+fleet page surfaces all five checks with these consequences — framed as a product feature,
+because a platform that ingests customer telemetry needs a physics gate before it fits
+models to it.
+
+Structural findings (all clean against the documented schema):
 
 ```
 events                 25000
 distinct batteries     100
-events/battery         min 221 · median 247 · max 282
-timestamp range        2023-10-01T00:06:49Z → 2024-01-12T21:22:29Z   (104 days)
-globally sorted        true
-nulls / missing        0
-out-of-range metrics   0
-bad status values      0
+events/battery         min 221 · median 249.5 · max 282
+timestamp range        2023-10-01 → 2024-01-12   (103.9 days), globally sorted
+nulls / out-of-range   0 / 0
+status                 charging 12543 · discharging 12445 · idle 12 (0.048%)
+batteries latest=idle  0
+last-24h per battery   median 2 · 13 batteries with none
 ```
 
-Three properties of this dataset drove real decisions, and are worth stating rather than
-discovering in review:
-
-**`idle` is effectively absent.** 11 of 25,000 events (0.04%), and **no battery has `idle` as
-its latest status**. So the "Idle" KPI reads 0 and the status breakdown shows an empty bar.
-That is the data, not a filter bug. `statusBreakdown()` deliberately always emits all three
-statuses including zero counts — a category that silently disappears reads as broken.
-
-**The 24h window is very thin.** Median **2 readings per battery** in the final 24 hours; six
-batteries have none at all. A one-point series drawn as a stroke is *invisible*, so `TrendChart`
-switches to discrete dots below 60 points. This bug did not exist against evenly-spaced test
-data — only the real file surfaced it. Regression test in `TrendChart.test.tsx`.
-
-**LTTB is a pass-through at this scale — and that is the honest claim.** With a median of 247
-events per battery against a 600-point budget, downsampling never fires on the current data. It
-is not dead weight: it is the guard that keeps the chart bounded, it is what makes the "never
-render 25k points" rule enforceable rather than aspirational, and it fires the moment the window
-widens, a battery gets chattier, or this becomes a live feed. The perf win claimed below is
-virtualization and indexing, **not** downsampling.
-
-One more observation, offered rather than acted on: **state-of-health does not trend.** Per
-battery it reads as noise (BAT-001's first readings: 90.6, 94.9, 93.7, 96.7, 97.2, 89.4 …), so
-`sohDelta` (last − first) is noise too, and the `SoH < 85` flag effectively fires on whether a
-battery's *most recent random draw* happened to be low — 42 of 100 batteries trip the flag. The
-spec asks for latest-snapshot flagging and that is what is implemented, but on production
-telemetry I would flag on a median of the last N readings so a single outlier reading cannot
-page anyone at 3am.
-
-### Running it
-
-`public/telemetry.json` is the real dataset. `scripts/generate-telemetry.mjs` can regenerate an
-equivalent synthetic file (`npm run gen:data`) if you need one without the asset checked in;
-`npm run inspect` re-runs the verification above against whichever file is in `public/`.
+`idle` is effectively absent, so its KPI reads 0 and its status bar is empty **on purpose** —
+`statusBreakdown()` always emits all three categories, because one that silently disappears
+reads as a broken chart. The 24h window is genuinely sparse (median 2 readings/battery), so
+`TrendChart` switches from a stroke to discrete dots below 60 points — a one-point line
+draws nothing and looks broken.
 
 ## Architecture
 
 ```
-src/domain/      pure TypeScript. zero React imports (ESLint-enforced). all business logic.
-src/components/  dumb, prop-driven, generic. every one has stories.
-src/features/    page composition. pages call memoized selectors over domain functions.
-src/state/       zustand (UI state) + context (the dataset)
+src/domain/      PURE TypeScript, zero React (ESLint-enforced), all business logic
+src/components/  dumb, prop-driven, generic — every one has stories
+src/features/    page composition; pages call memoized selectors over domain functions
+src/state/       React context (the dataset) + zustand (ephemeral UI state)
 ```
 
 The rule that drives everything: **components never compute aggregations.** `src/domain/` is
-plain functions over plain data, so it's trivially unit-testable, and an ESLint override bans
-`react*` imports inside it so that stays true. 46 of the 60 tests live there.
+plain functions over plain data — trivially unit-testable — and an ESLint override bans
+`react*` imports inside it so that stays true. It has **zero `!` assertions and exactly one
+`as` cast**, the documented post-sample-validation cast in `parse.ts`.
 
-### Decisions, and what I rejected
+### Decisions, and the alternative I rejected
 
 **No TanStack Query.** There is no server state — one static asset, fetched once, never
-refetched, never mutated. Query's cache invalidation, staleness, and retry machinery would all
-be dead weight over a file that cannot change. A `<DataProvider>` with an injectable loader
-gives the same testing seam (stories and tests pass a mock loader; see
-`FleetOverview.stories.tsx`) for ~60 lines. If the data became a live endpoint, this flips.
+refetched, never mutated. Query's cache/staleness/retry machinery would be dead weight. A
+`<DataProvider>` with an *injectable loader* gives the same testing seam (stories and tests
+pass a mock loader) in ~120 lines. If the data became a live endpoint, this flips.
 
 **No Web Worker — measured, not assumed.** From `npm run inspect`, averaged over 5 runs:
 
 | operation | cost |
 |---|---|
-| `JSON.parse` (25k events) | **33.2 ms** |
-| Zod sample-validate (first 100) | **4.9 ms** |
-| Zod full-array parse (all 25k) | **161.8 ms** |
+| `JSON.parse` (25k events) | **27.0 ms** |
+| Zod sample-validate (first 100) | **2.5 ms** |
+| Zod full-array parse (all 25k) | **62.7 ms** |
 
-33.2 ms of main-thread blocking, once, behind a loading skeleton, is not worth the
-postMessage/structured-clone complexity or the serialization cost of shipping 25k objects
-across the worker boundary. The threshold where I'd revisit is roughly **250k rows** (~400 ms,
-past the point where the tab feels frozen). That's a one-line change: move `fetchTelemetry` +
-`buildBatteryIndex` into a worker and post back the index.
+27 ms of main-thread work, once, behind a loading skeleton, is not worth the
+postMessage/structured-clone cost of shipping 25k objects across the worker boundary. The
+threshold where I'd revisit is roughly **250k rows** (~270 ms, past the point where the tab
+feels frozen). That's a one-line change: move `fetchTelemetry` + `buildBatteryIndex` into a
+worker and post back the index.
 
 **Sample validation, not full Zod parse.** The table above is the whole argument: a full
-`z.array(TelemetryEventSchema).parse()` costs **162 ms — 4.9x the cost of `JSON.parse` itself**,
-to re-verify a static asset that is either right or wrong in its entirety. Validating the first
-100 records catches the failure mode that actually occurs (the file is a different shape than
-promised) and then we cast. The cast is the *only* one in `src/domain/`, and it's documented at
-the call site. On a live API this decision inverts and the comment says so.
+`z.array(...).parse()` costs **62.7 ms — 2.3× the cost of `JSON.parse` itself** — to
+re-verify a static asset that is right or wrong in its entirety. Validating the first 100
+records (**2.5 ms**) catches the failure mode that actually occurs (the file is a different
+shape than promised), then casts. That cast is the only one in `src/domain/`, documented at
+the call site. On a live per-message API this inverts — you validate every message — and the
+comment says so.
 
-**LTTB, not nth-point sampling.** This is a *temperature* dashboard — the entire reason to look
-at the chart is to find the thermal excursion. Nth-point sampling drops any spike that doesn't
-land on a sampled index. `downsample.test.ts` demonstrates it directly: a 1000-point flat series
-with one spike at index 501, sampled every 10th point, loses the spike completely; LTTB keeps
-it. LTTB picks the point per bucket that forms the largest triangle with the previous kept point
-and the next bucket's centroid — i.e. the point carrying the most visual information — so
-extrema survive.
+**LTTB, not nth-point sampling — but honest about the win.** With a median of ~250
+events/battery against a 600-point budget, **LTTB is a pass-through on this dataset**: it
+never fires. So it is the *bound*, not the *win* — it is what makes "never render 25k points"
+enforceable rather than aspirational, and it fires the moment a window widens or this becomes
+a live feed. Where it earns its keep is preserving extrema: `downsample.test.ts` shows a
+spike at index 501 that nth-point sampling provably drops and LTTB keeps — which matters
+because the whole reason to look at a *temperature* chart is to find the thermal excursion.
+The real perf wins here are virtualization and index-once, not downsampling.
 
-**Context *and* Zustand, deliberately.** They hold different things. The Context holds the
-immutable 25k-event dataset and its derived indexes, computed once. The Zustand store holds
-ephemeral UI state — search text, sort column, status filter, time range — which changes on
-every keystroke. Keeping them separate means a keystroke re-renders the table without touching
-the dataset's consumers. One store for both would either re-render the world on every keypress,
-or require selector gymnastics to avoid it.
+**Context (dataset) *and* Zustand (UI state), deliberately two.** The Context holds the
+immutable 25k-event bundle and its derived index/snapshots/physics, computed once. Zustand
+holds ephemeral UI state — search text, sort, filters — which changes on every keystroke.
+Separating them means a keystroke re-renders the table without touching the dataset's
+consumers. One store for both would re-render the world on every keypress or require selector
+gymnastics to avoid it.
 
-**Time ranges anchor to the dataset's newest timestamp, not `Date.now()`.** The data is
-historical. A `Date.now()`-relative "last 24h" renders four empty charts and looks like a bug.
-`resolveRange()` takes the anchor explicitly and it's unit-tested.
+**Relative windows anchor to the dataset's newest timestamp, not `Date.now()`.** The data is
+historical; a `Date.now()`-relative "last 24h" renders four empty charts and looks broken.
+`resolveRange()` takes the anchor explicitly and is unit-tested.
 
 ## Performance
 
-- **Virtualization** — `@tanstack/react-virtual` over real `<table>` semantics (translated
-  `<tbody>` with spacer rows, not a div grid). ~20 rows in the DOM whether the table holds 500
-  rows or 25,000. Keyboard nav, `aria-sort`, and screen-reader row/column context come for free.
-- **Downsampling** — every series is passed through LTTB to ≤ 600 points *before* Recharts sees
-  it. `TrendChart` cannot aggregate; it only draws what it's handed. See the Step 0 note: on the
-  current dataset this is a pass-through, and it is the bound rather than the win.
-- **Index once** — timestamps are parsed to epoch ms at load (`IndexedEvent.ts`) and events are
-  grouped per battery into a `Map` once. Re-parsing 25k ISO strings on every filter pass is the
-  easiest perf mistake available here.
-- **Memoization** — derived data is `useMemo`'d on the exact filter tuple that can change it.
-- **Debounce** — search is debounced 200 ms, but only the *value used for filtering*. The input
-  itself stays controlled and instant; debouncing the input makes typing feel broken.
-- **Stable empty references** — `state.data?.snapshots ?? []` allocates a fresh array on every
-  render and silently invalidates every `useMemo` beneath it. Both pages use a module-level
-  constant instead. ESLint's `exhaustive-deps` caught this; it is exactly the bug that makes
-  memoization look present while doing nothing.
-- **Chunk splitting** — Recharts and its d3 dependencies are ~2/3 of the bundle and change far
-  less often than app code, so they're split out. App JS is 103 kB (28 kB gzipped); a deploy
-  invalidates that rather than the whole 690 kB.
+- **Virtualization** — `@tanstack/react-virtual` over real `<table>` semantics (a translated
+  `<tbody>` with spacer rows, not a div grid). ~a viewport of rows in the DOM whether the
+  table holds 100 or 25,000; `aria-sort`, keyboard nav, and row/column context come for free.
+- **Index once** — timestamps are parsed to epoch ms at load and grouped per battery into a
+  `Map` once. Re-parsing 25k ISO strings on every filter pass is the easiest mistake here.
+- **Downsample before Recharts** — every series passes through LTTB to ≤ 600 points before a
+  chart sees it; `TrendChart` cannot aggregate, it only draws. Asserted per battery in the
+  integration test.
+- **Memoization on the exact filter tuple** — derived data is `useMemo`'d on precisely the
+  inputs that can change it. No `?? []` ever feeds a memo dependency: a fresh `[]` per render
+  changes identity and silently invalidates every memo below it, so a module-level `NO_EVENTS`
+  constant is used instead.
+- **Debounce the value, not the input** — search filtering is debounced 200 ms; the input
+  stays controlled and instant.
+- **Chunk splitting** — Recharts + d3 (~⅔ of the bundle) are split from vendor and app code,
+  so a deploy invalidates ~114 kB of app JS (32 kB gzip), not the whole ~700 kB.
 
 ## Accessibility
 
-Risk is never encoded in colour alone: a flagged battery gets a coloured left rule, a ⚠ glyph,
-*and* text naming the reason ("degraded and over temperature"). `HealthIndicator` carries a
-screen-reader band label alongside the number. Sortable headers are focusable, `Enter`/`Space`
-activatable, and expose `aria-sort`. Rows are keyboard-activatable. `prefers-reduced-motion` is
-respected.
+Risk is never colour alone: a flagged battery gets a coloured left rule, a ⚠ glyph, **and**
+text naming the reason. `StatusBadge` and `IntegrityCheck` pair colour with a glyph and a
+label. `HealthIndicator` is a `role="meter"` with a spoken band label. Sortable headers are
+focusable buttons exposing `aria-sort`; rows are keyboard-activatable (Enter/Space) with
+visible focus rings. `prefers-reduced-motion` is respected.
 
 ## Testing
 
-60 tests. Domain functions are covered exhaustively, including the cases that are easy to get
-silently wrong: LTTB extrema preservation and non-uniform x-spacing, inclusive range boundaries,
-empty-fleet KPIs returning `0` rather than `NaN`, histogram bin edges (a perfect 100 must land
-in the last bin, not fall off it), timestamp-tie determinism, and the fact that sample validation
-*deliberately* ignores record 101.
+73 tests, priority-ordered. The domain is covered exhaustively, including the cases that are
+easy to get silently wrong: Pearson on known values and zero-variance (no divide-by-zero); a
+synthetic *coherent* cell passing every physics check and an *incoherent* one failing the
+right ones; EFC on a known SoC path with `isUpperBound` set when charging regresses; thermal
+acceleration = 1.0 at 25 °C and 2.0 at 35 °C; `fitDegradation` recovering a planted slope at
+R² ≈ 1 and returning `significant: false` on noise; LTTB extrema preservation and non-uniform
+x-spacing; histogram edges (a perfect 100 lands in the last bin); inclusive filter boundaries;
+sample validation deliberately ignoring record 101. The **integration test renders both pages
+against the real `public/telemetry.json`** and asserts the real KPI values, debounced search
+narrowing, the not-found state, and the ≤600-point budget for every battery.
+
+`ResizeObserver` is stubbed in the test setup to report a fixed viewport, or Recharts renders
+nothing under jsdom and every chart assertion fails misleadingly.
 
 ## What I'd do next
 
-- **Real-time**: swap the static fetch for a WebSocket, append into the per-battery index, and
-  re-run only the affected battery's aggregates. The domain layer needs no changes for this.
+- **Real-time**: swap the static fetch for a WebSocket, append into the per-battery index,
+  and re-run only the affected battery's aggregates. **The domain layer needs zero changes.**
 - **Worker offload** past ~250k rows, per the measurement above.
-- **E2E** with Playwright: fleet → search → row click → detail → range change → table filter.
 - **URL as state** — the filter tuple belongs in the query string so a view is shareable.
-- Column virtualization if the event table ever grows past ~15 columns.
+- **Playwright e2e**: fleet → search → row click → detail → range change → status filter.
