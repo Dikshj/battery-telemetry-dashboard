@@ -32,3 +32,69 @@ export function makeEvent(over: EventOverride = {}): IndexedEvent {
 }
 
 export { BASE };
+
+/**
+ * A synthetic COHERENT cell: voltage tracks SoC (linear OCV), temperature rises
+ * with |current|, SoH declines steadily, current sign matches status, and SoC
+ * rises monotonically while charging. Passes every physics check.
+ */
+export function coherentCell(batteryId = "BAT-COH", n = 120): IndexedEvent[] {
+  const events: IndexedEvent[] = [];
+  const HALF = 20; // charge up for HALF steps, discharge down for HALF (triangle wave)
+  for (let i = 0; i < n; i++) {
+    const phase = i % (2 * HALF);
+    const charging = phase < HALF;
+    const soc = charging ? 5 + (85 * phase) / HALF : 90 - (85 * (phase - HALF)) / HALF;
+    const current = charging ? 4 + (i % 5) : -(4 + (i % 5));
+    events.push(
+      makeEvent({
+        battery_id: batteryId,
+        hour: i,
+        status: charging ? "charging" : "discharging",
+        metrics: {
+          state_of_charge: soc,
+          voltage: 3.2 + (soc / 100) * 1.0,
+          current,
+          temperature: 22 + Math.abs(current) * 1.2,
+          state_of_health: 99 - i * 0.05,
+        },
+      }),
+    );
+  }
+  return events;
+}
+
+/**
+ * A synthetic INCOHERENT cell: every channel is decoupled noise. Voltage is
+ * unrelated to SoC, SoH does not trend, current sign is random, and SoC is not
+ * monotonic under charge. Fails ocv / ageing / current-status / monotonicity.
+ */
+export function incoherentCell(batteryId = "BAT-INC", n = 120): IndexedEvent[] {
+  const events: IndexedEvent[] = [];
+  const hash = (x: number) => {
+    let h = x >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x45d9f3b) >>> 0;
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+  const noise = (i: number, salt: number) => hash(i * 101 + salt * 7919 + 1);
+  for (let i = 0; i < n; i++) {
+    const charging = i % 2 === 0;
+    events.push(
+      makeEvent({
+        battery_id: batteryId,
+        hour: i,
+        status: charging ? "charging" : "discharging",
+        metrics: {
+          state_of_charge: noise(i, 1) * 100,
+          voltage: 3.2 + noise(i, 2) * 1.0,
+          current: (noise(i, 3) - 0.5) * 30,
+          temperature: 20 + noise(i, 4) * 25,
+          state_of_health: 80 + noise(i, 5) * 20,
+        },
+      }),
+    );
+  }
+  return events;
+}
