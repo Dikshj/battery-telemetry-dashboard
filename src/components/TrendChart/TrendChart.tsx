@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import {
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -9,6 +10,12 @@ import {
   CartesianGrid,
 } from "recharts";
 import type { Point } from "../../domain/downsample";
+
+/** A fitted straight line in the chart's own x-units (y = slope·x + intercept). */
+export interface TrendLine {
+  slope: number;
+  intercept: number;
+}
 
 export interface TrendChartProps {
   title: string;
@@ -21,6 +28,12 @@ export interface TrendChartProps {
   sparseThreshold?: number;
   /** Reference band, e.g. a thermal ceiling, drawn as domain hint. */
   yDomain?: [number | "auto", number | "auto"];
+  /**
+   * Optional fitted trend overlay. Pass this ONLY when a fit is statistically
+   * significant — the caller decides. Absent by default, so an insignificant
+   * fit draws no line, which is the honest rendering for noise.
+   */
+  trendLine?: TrendLine | null;
 }
 
 const fmtTime = (ms: number) =>
@@ -49,9 +62,21 @@ export function TrendChart({
   height = 200,
   sparseThreshold = 60,
   yDomain = ["auto", "auto"],
+  trendLine = null,
 }: TrendChartProps) {
   const rows = useMemo(() => data.map((p) => ({ x: p.x, y: p.y })), [data]);
   const sparse = rows.length > 0 && rows.length < sparseThreshold;
+
+  const trendSegment = useMemo(() => {
+    if (!trendLine || rows.length < 2) return null;
+    const first = rows[0];
+    const last = rows[rows.length - 1];
+    if (first === undefined || last === undefined) return null;
+    return [
+      { x: first.x, y: trendLine.slope * first.x + trendLine.intercept },
+      { x: last.x, y: trendLine.slope * last.x + trendLine.intercept },
+    ];
+  }, [trendLine, rows]);
 
   if (loading) {
     return (
@@ -111,6 +136,15 @@ export function TrendChart({
                 dot={sparse ? { r: 3, fill: color, strokeWidth: 0 } : false}
                 isAnimationActive={false}
               />
+              {trendSegment ? (
+                <ReferenceLine
+                  segment={trendSegment}
+                  stroke="var(--text-muted)"
+                  strokeDasharray="5 4"
+                  ifOverflow="extendDomain"
+                  data-testid="trend-line"
+                />
+              ) : null}
             </LineChart>
           </ResponsiveContainer>
         </div>

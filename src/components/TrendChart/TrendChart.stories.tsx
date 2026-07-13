@@ -38,3 +38,17 @@ export const Empty: Story = {
 export const Loading: Story = {
   args: { title: "Temperature", data: dense, loading: true },
 };
+// A significant fit passes a trendLine; an insignificant one passes null and no
+// line is drawn. This is the "significant" branch.
+export const WithSignificantTrend: Story = {
+  args: {
+    title: "State of Health",
+    data: Array.from({ length: 120 }, (_, i) => ({
+      x: Date.UTC(2024, 0, 1) + i * 3600_000,
+      y: 99 - i * 0.05,
+    })),
+    unit: "%",
+    color: "var(--warn)",
+    trendLine: { slope: -0.05 / 3600_000, intercept: 99 },
+  },
+};

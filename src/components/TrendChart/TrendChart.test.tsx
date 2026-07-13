@@ -30,4 +30,16 @@ describe("TrendChart", () => {
     const chart = screen.getByTestId("trend-chart");
     expect(chart.getAttribute("data-sparse")).toBe("false");
   });
+
+  it("draws a regression line ONLY when a trendLine is provided (significant fit)", () => {
+    // no trendLine -> no reference line (the honest rendering for noise)
+    const { container: noTrend } = render(<TrendChart title="SoH" data={series(120)} />);
+    expect(noTrend.querySelector(".recharts-reference-line")).toBeNull();
+
+    // trendLine provided -> reference line drawn
+    const { container: withTrend } = render(
+      <TrendChart title="SoH" data={series(120)} trendLine={{ slope: 0, intercept: 90 }} />,
+    );
+    expect(withTrend.querySelector(".recharts-reference-line")).not.toBeNull();
+  });
 });
