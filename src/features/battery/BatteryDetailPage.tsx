@@ -4,6 +4,7 @@ import { useData } from "../../state/dataContext";
 import { useFilters } from "../../state/filters";
 import { applyFilters, byStatus, byTimeRange, every, resolveRange } from "../../domain/filter";
 import { snapshotFor, toSeries } from "../../domain/aggregate";
+import { countCycles, thermalStress, fitDegradation } from "../../domain/analytics";
 import { CHART_POINT_BUDGET, lttb } from "../../domain/downsample";
 import { STATUSES, TEMP_RISK_THRESHOLD } from "../../domain/types";
 import type { BatteryStatus, IndexedEvent } from "../../domain/types";
@@ -42,6 +43,16 @@ export function BatteryDetailPage() {
   );
 
   const snapshot = useMemo(() => snapshotFor(id, events), [id, events]);
+
+  // Battery-domain metrics over the full history (lifetime, not the visible window).
+  const analytics = useMemo(
+    () => ({
+      cycles: countCycles(events),
+      thermal: thermalStress(events),
+      degradation: fitDegradation(events),
+    }),
+    [events],
+  );
 
   // Downsample happens HERE, before Recharts ever sees a point.
   const series = useMemo(() => {
@@ -139,6 +150,42 @@ export function BatteryDetailPage() {
           value={inRange.length}
           precision={0}
           loading={loading}
+        />
+        <MetricCard
+          label="Equivalent full cycles"
+          value={analytics.cycles.efc}
+          precision={1}
+          loading={loading}
+          note={
+            analytics.cycles.isUpperBound
+              ? "upper bound — SoC is noisy under charge"
+              : "Σ|ΔSoC| / 200"
+          }
+          {...(analytics.cycles.isUpperBound ? { emphasis: "warn" as const } : {})}
+        />
+        <MetricCard
+          label="Thermal load"
+          value={analytics.thermal.accelerationFactor}
+          unit="× baseline"
+          precision={2}
+          loading={loading}
+          note={`${(analytics.thermal.shareAboveCeiling * 100).toFixed(0)}% over 40°C · peak ${analytics.thermal.peak.toFixed(1)}°C · rule of thumb`}
+          {...(analytics.thermal.shareAboveCeiling > 0 ? { emphasis: "warn" as const } : {})}
+        />
+        <MetricCard
+          label="Degradation"
+          value={
+            analytics.degradation.significant
+              ? analytics.degradation.slopePerMonth
+              : "No measurable trend"
+          }
+          loading={loading}
+          note={
+            analytics.degradation.significant
+              ? `R² ${analytics.degradation.rSquared.toFixed(2)} (significant)`
+              : `R² ${analytics.degradation.rSquared.toFixed(2)} — SoH is not time-correlated here; a trend line would be an artefact`
+          }
+          {...(analytics.degradation.significant ? { unit: "%/mo", precision: 2 } : {})}
         />
       </div>
 

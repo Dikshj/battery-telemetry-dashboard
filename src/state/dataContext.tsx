@@ -4,6 +4,8 @@ import { fetchTelemetry } from "../domain/parse";
 import { buildBatteryIndex, datasetTimeRange } from "../domain/indexes";
 import type { BatteryIndex } from "../domain/indexes";
 import { buildSnapshots } from "../domain/aggregate";
+import { runPhysicsChecks } from "../domain/physics";
+import type { PhysicsCheck } from "../domain/physics";
 import type { BatterySnapshot, IndexedEvent, TimeRange } from "../domain/types";
 
 export interface TelemetryDataset {
@@ -11,6 +13,8 @@ export interface TelemetryDataset {
   index: BatteryIndex;
   snapshots: readonly BatterySnapshot[];
   range: TimeRange | null;
+  /** Telemetry-integrity checks, computed once against cell physics. */
+  physics: readonly PhysicsCheck[];
 }
 
 export type DataState =
@@ -53,6 +57,7 @@ export function DataProvider({
             index,
             snapshots: buildSnapshots(index),
             range: datasetTimeRange(events),
+            physics: runPhysicsChecks(events),
           },
           error: null,
         });
