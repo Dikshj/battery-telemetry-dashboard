@@ -71,6 +71,32 @@ spec asks for latest-snapshot flagging and that is what is implemented, but on p
 telemetry I would flag on a median of the last N readings so a single outlier reading cannot
 page anyone at 3am.
 
+### Step 0b — physics verification (the integrity gate)
+
+Zod confirms the payload has the right *shape*; it cannot confirm the numbers describe a
+lithium-ion cell. `src/domain/physics.ts` checks the relationships that must hold in any real
+cell (Pearson correlations, implemented and tested in-repo), and the **Data Integrity panel**
+on the fleet page surfaces the result. Measured against the real file:
+
+| relationship | physics expects | observed | verdict |
+|---|---|---|---|
+| voltage ↔ state_of_charge | r ≈ **+0.9** (OCV curve) | **−0.007** | ❌ implausible |
+| temperature ↔ \|current\| | r > 0 (Joule heating) | **+0.006** | ⚠️ inconclusive |
+| state_of_health ↔ time | r < 0 (irreversible ageing) | **+0.004** | ⚠️ inconclusive |
+| current sign ↔ status | r > 0 (sign convention) | **+1.000** | ✅ coherent |
+| SoC across charging steps | ≈0% falling | **49.6% falling** | ❌ implausible |
+
+**Only 1 of 5 relationships holds.** Every metric is drawn independently from a uniform range,
+with only `current` conditioned on `status` — there is no cell physics in this file. The
+consequence is the whole point: a degradation trend fitted to this data would be an artefact, so
+`fitDegradation` reports R² and `significant: false`, and the UI prints *"No measurable trend"*
+and **draws no trend line.** Equivalent Full Cycles is reported as an **upper bound** (SoC isn't
+monotonic under charge), and thermal acceleration is labelled a **rule of thumb**, not a
+validated ageing model. This is framed as a product feature: Coulomb ingests telemetry from
+customers, and a physics gate that refuses to fit models to incoherent data — rather than
+producing confident nonsense about a battery's remaining life — is something the real platform
+needs. The same `runPhysicsChecks` would run server-side at ingest.
+
 ### Running it
 
 `public/telemetry.json` is the real dataset. `scripts/generate-telemetry.mjs` can regenerate an
