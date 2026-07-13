@@ -189,3 +189,71 @@ input.search::placeholder { color: var(--steel-500); }
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
 }
+
+/* --- Data integrity panel (physics gate) --- */
+.integrity {
+  background: var(--steel-900);
+  border: 1px solid var(--steel-800);
+  border-left: 3px solid var(--steel-700);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.integrity.coherent { border-left-color: var(--green); }
+.integrity.implausible { border-left-color: var(--red); }
+.integrity.inconclusive { border-left-color: var(--amber); }
+.integrity-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.integrity-law { font-weight: 600; font-size: 13.5px; }
+.integrity-verdict { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.integrity-verdict.coherent { color: var(--green); }
+.integrity-verdict.implausible { color: var(--red); }
+.integrity-verdict.inconclusive { color: var(--amber); }
+.integrity-row { font-size: 12.5px; color: var(--steel-300); }
+.integrity-consequence {
+  font-size: 12.5px;
+  color: var(--steel-300);
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--steel-800);
+}
+.integrity-key {
+  display: inline-block;
+  min-width: 84px;
+  color: var(--steel-500);
+  text-transform: uppercase;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+
+/* --- Needs attention --- */
+.attn-list { list-style: none; margin: 0; padding: 0; }
+.attn-item {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--steel-800);
+}
+.attn-item:last-child { border-bottom: none; }
+.attn-score {
+  min-width: 46px;
+  text-align: center;
+  padding: 6px 0;
+  border-radius: var(--radius);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.attn-score.high { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
+.attn-score.med { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
+.attn-score.low { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+.attn-body { flex: 1; min-width: 0; }
+.attn-flag { color: var(--red); font-weight: 600; margin-left: 8px; font-size: 12.5px; }
+.attn-reasons { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; color: var(--steel-300); }
+
+/* --- Degradation verdict card --- */
+.verdict-card .metric-value { font-size: 17px; }
+.verdict-note { margin-top: 6px; font-size: 12px; color: var(--steel-500); }
+.metric-note { margin-top: 4px; font-size: 12px; color: var(--steel-500); }
+.metric-value.warn { color: var(--amber); }

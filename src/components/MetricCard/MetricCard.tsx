@@ -9,6 +9,10 @@ export interface MetricCardProps {
   invertDelta?: boolean;
   precision?: number;
   loading?: boolean;
+  /** Optional caveat line under the value (e.g. "upper bound", "rule of thumb"). */
+  note?: string;
+  /** Emphasise the value when a metric carries a caveat worth noticing. */
+  emphasis?: "warn";
 }
 
 export function MetricCard({
@@ -20,6 +24,8 @@ export function MetricCard({
   invertDelta = false,
   precision = 1,
   loading = false,
+  note,
+  emphasis,
 }: MetricCardProps) {
   if (loading) {
     return (
@@ -39,7 +45,7 @@ export function MetricCard({
   return (
     <div className="metric">
       <div className="metric-label">{label}</div>
-      <div className="metric-value num">
+      <div className={`metric-value num${emphasis === "warn" ? " warn" : ""}`}>
         {display}
         {unit !== undefined && <span className="metric-unit">{unit}</span>}
       </div>
@@ -50,6 +56,7 @@ export function MetricCard({
           {unit ?? ""} {deltaLabel}
         </div>
       )}
+      {note !== undefined && <div className="metric-note">{note}</div>}
     </div>
   );
 }
