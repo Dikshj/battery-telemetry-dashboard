@@ -8,10 +8,10 @@ export function App() {
         <div className="topbar-inner">
           <Link to="/" style={{ textDecoration: "none" }}>
             <span className="wordmark">
-              CELL<span>/</span>WATCH
+              Coulomb<span> AI</span>
             </span>
           </Link>
-          <span className="hint">battery fleet telemetry</span>
+          <span className="hint">Battery Observability Platform</span>
         </div>
       </header>
       <main className="shell">
