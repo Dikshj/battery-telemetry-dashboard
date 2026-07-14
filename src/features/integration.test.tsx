@@ -53,6 +53,22 @@ describe("the real dataset, end to end", () => {
     expect(screen.getByText("100 of 100")).toBeInTheDocument();
   });
 
+  it("drills into flagged batteries when the Flagged KPI is clicked", async () => {
+    render(<App path="/" />);
+    await waitFor(() => expect(screen.getByText("100 of 100")).toBeInTheDocument(), { timeout: 5000 });
+
+    // Click the Flagged KPI card — it is a drill-down into the fleet table.
+    await userEvent.click(screen.getByText("Flagged"));
+
+    // The table narrows to the 42 flagged batteries and shows a clearable chip.
+    await waitFor(() => expect(screen.getByText("42 of 100")).toBeInTheDocument());
+    expect(screen.getByText("Flagged only")).toBeInTheDocument();
+
+    // Clicking the chip clears the filter back to the whole fleet.
+    await userEvent.click(screen.getByText("Flagged only"));
+    await waitFor(() => expect(screen.getByText("100 of 100")).toBeInTheDocument());
+  });
+
   it("filters the fleet table by battery ID", async () => {
     render(<App path="/" />);
     await waitFor(() => expect(screen.getByText("100 of 100")).toBeInTheDocument(), {
